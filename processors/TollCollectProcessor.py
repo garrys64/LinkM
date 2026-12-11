@@ -16,7 +16,7 @@ class TollCollectProcessor(BaseProcessor):
 
     def render_ui(self):
 
-        Datendatei = st.file_uploader("Datendatei",type=["xlsx","xls"])
+        Datendatei = st.file_uploader("Datendatei",accept_multiple_files=True,type=["xlsx","xls"])
         Preisliste = st.file_uploader("Preisliste",type=["xlsx"])
         
         return {
@@ -25,58 +25,55 @@ class TollCollectProcessor(BaseProcessor):
         }
 
     def process(self, data):
+    
+        REST_PREIS = 0.25
 
         Datendatei = data["Datendatei"]
         Preisliste = data["Preisliste"]
         
-        col = "C"
-
-        phones_df = pd.read_excel(Datendatei, usecols=col, dtype=str, engine="calamine" )
-        result = pd.read_excel(Preisliste, engine="calamine")
+        pr = pd.read_excel(Preisliste, usecols=['Code', 'Country', 'Preis'], engine="calamine")        
+        pr = pr.set_index('Code')
+        target_dict = pr.T.to_dict(orient='list')
+                       
+        # Собираем все файлы в один 
+        col = "D"    
+        colС = "С"        
+        dfs = []
         
-        result.columns = ['code', 'country', 'price'] + list(result.columns[3:])
-        result['code'] = result['code'].astype(str)
-        result['count'] = 0
-        result['cost'] = 0.0
+        for f in Datendatei:
+            df_Datendatei = pd.read_excel(f, sheet_name=None, usecols="C,D", header=None, engine="calamine" )
+            for sheet_name, df in df_Datendatei.items():
+                df.columns = ["colС", "col"]
+                df.dropna(subset=["colС"], inplace=True) #пропускаем пустые
+                df = df.iloc[1:]                         #пропускаем заголовок
+                dfs.append(df)
+                 
+        df_total = pd.concat(dfs, ignore_index=True)
 
-        def clean_phone_series(phones):
-            phones_str = phones.astype(str).str.strip()
-            phones_str = phones_str.str.replace(r'^00', '', regex=True)
-            phones_str = phones_str.str.replace(r'\D', '', regex=True)
-            return phones_str
-            
-        cleaned_phones = clean_phone_series(phones_df.iloc[:, 0])  
-        code_list = sorted(result['code'].values, key=len, reverse=True)   
+        # Считаем SMS_COUNT по каждому LAND
+        counts = df_total["col"].value_counts().reindex(target_dict.keys(), fill_value=0)
+
+        # Собираем итоговую таблицу
+        result = pd.DataFrame({
+            #'LAND_KURZ': counts.index,
+            'LAND': [target_dict[v][0] for v in counts.index],
+            'SMS_COUNT': counts.values,
+            'PREIS_PER_SMS': [target_dict[v][1] for v in counts.index],
+        })
+
+        result['SUMME'] = result['SMS_COUNT'] * result['PREIS_PER_SMS']  
+        rest_value = len(df_total) - result['SMS_COUNT'].sum()         
+        result.loc[len(result)] = {'LAND': 'Rest', 'SMS_COUNT': rest_value, 'PREIS_PER_SMS': REST_PREIS, 'SUMME': rest_value * REST_PREIS}        
+        result.loc[len(result)] = {'LAND': 'TOTAL', 'SMS_COUNT': result['SMS_COUNT'].sum(), 'PREIS_PER_SMS': '', 'SUMME': result['SUMME'].sum()}
                
-        def find_code(phone):
-            if pd.isna(phone) or (isinstance(phone, str) and phone == ""):
-                return '0000'             # пропускаем пустые строки
-            for code in code_list:
-                if phone.startswith(code):
-                    return code
-            return '9999'               # если кода нет в списке
-             
-        found_codes = cleaned_phones.apply(find_code)
-        code_counts = found_codes.value_counts()
-        
-        for code, count in code_counts.items():
-            mask = result['code'] == code
-            if mask.any():
-                result.loc[mask, 'count'] += count
-                result.loc[mask, 'cost'] += count * result.loc[mask, 'price'].values[0]
-
-        sum_count = result.iloc[:, 3].sum()
-        sum_cost = result.iloc[:, 4].sum()
-        sum_row = ['Total','','',sum_count,sum_cost]
-        result2 = pd.concat([result, pd.DataFrame([sum_row], columns=result.columns)], ignore_index=True)
-
-#--            
+#---        
+    
         buffer = io.BytesIO()
         with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
-            result2.to_excel(writer, index=False, sheet_name='Sheet1')
-       
+            result.to_excel(writer, index=False, sheet_name='Sheet1')
+             
         buffer.seek(0)
-        data = {"df": buffer,"filename":  f"result_{Datendatei.name}", "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+        data = {"df": buffer,"filename":  f"result_TollCollect2.xlsx", "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
         
 
         return data

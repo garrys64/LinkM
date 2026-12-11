@@ -24,38 +24,52 @@ class Autobahn(BaseProcessor):
 
     def process(self, data):
     
-        preis_de = 0.071
-        preis_not_de = 0.10
-
+        # LAND -> PREIS_PER_SMS        
+        target_dict = {
+            'DE': 0.071,
+        }
+        REST_PREIS = 0.10
+    
         Datendatei = data["Datendatei"]
-        col = "D"
-        count_de = 0
-        count_not_de = 0
-        
+                                   
+        # Собираем все файлы в один   
+        col = "D"    
+        colС = "С"        
+        dfs = []
         
         for f in Datendatei:
-            df = pd.read_excel(f, header=None, usecols=col, engine="calamine" )
-            df = df.iloc[2:-6]
-            df.columns = ["col_D"]
-            count_de = count_de + (df["col_D"] == "DE").sum()
-            count_not_de = count_not_de + (df["col_D"] != "DE").sum()
-            #print(f"{f}: прочитано строк {len(df)}")
-       
-#--     
-        df2 = pd.DataFrame(
-            {
-                "SMS": ["DE national", "DE international"],
-                "Count": [count_de, count_not_de],
-                "Preis": [preis_de,preis_not_de],
-                "Summe": [count_de * preis_de,count_not_de * preis_not_de],
-            }
-        )       
+            df_Datendatei = pd.read_excel(f, sheet_name=None, usecols="C,D", header=None, engine="calamine" )
+            for sheet_name, df in df_Datendatei.items():
+                df.columns = ["colС", "col"]
+                df.dropna(subset=["colС"], inplace=True) #пропускаем пустые
+                df = df.iloc[1:]                         #пропускаем заголовок
+                dfs.append(df)
+                 
+         
+        df_total = pd.concat(dfs, ignore_index=True)
+        
+        # Считаем SMS_COUNT по каждому LAND
+        counts = df_total["col"].value_counts().reindex(target_dict.keys(), fill_value=0)
+
+        # Собираем итоговую таблицу
+        result = pd.DataFrame({
+            'LAND': counts.index,
+            'SMS_COUNT': counts.values,
+            'PREIS_PER_SMS': [target_dict[v] for v in counts.index],
+        })
+
+        result['SUMME'] = result['SMS_COUNT'] * result['PREIS_PER_SMS']        
+        rest_value = len(df_total) - result['SMS_COUNT'].sum()       
+        result.loc[len(result)] = {'LAND': 'Rest', 'SMS_COUNT': rest_value, 'PREIS_PER_SMS': REST_PREIS, 'SUMME': rest_value * REST_PREIS}
+        result.loc[len(result)] = {'LAND': 'TOTAL', 'SMS_COUNT': result['SMS_COUNT'].sum(), 'PREIS_PER_SMS': '', 'SUMME': result['SUMME'].sum()}
+        
+    
         buffer = io.BytesIO()
         with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
-            df2.to_excel(writer, index=False, sheet_name='Sheet1')
+            result.to_excel(writer, index=False, sheet_name='Sheet1')
        
         buffer.seek(0)
-        data = {"df": buffer,"filename":  f"result_Autobahn.xlsx", "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+        data = {"df": buffer,"filename":  f"result_Autobahn2.xlsx", "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
         
 
         return data
