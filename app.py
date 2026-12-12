@@ -7,14 +7,13 @@ import streamlit as st
 from processors.BaseProcessor import BaseProcessor
 from processors.TollCollectProcessor import TollCollectProcessor
 from processors.Autobahn import Autobahn
-from processors.XmlProcessor import XmlProcessor
-from processors.WhatsappProcessor import WhatsappProcessor
-
 from processors.BwiProcessor import BwiProcessor
-from processors.ValidatorXml import ValidatorXml
-from processors.XmlConverter_CIItoUBL import XmlConverter_CIItoUBL
+from processors.XmlProcessor import XmlProcessor
 from processors.pdf_Samlung_new import pdf_Samlung_new
 from processors.AnhangPDFausXML import AnhangPDFausXML
+from processors.ValidatorXml import ValidatorXml
+from processors.XmlConverter_CIItoUBL import XmlConverter_CIItoUBL
+
 
 
 processors = [
@@ -25,8 +24,7 @@ processors = [
     pdf_Samlung_new(),    
     AnhangPDFausXML(),
     ValidatorXml(),
-    XmlConverter_CIItoUBL(),
-    WhatsappProcessor(),    
+    XmlConverter_CIItoUBL(),  
 ]
 
 processor_dict = {
